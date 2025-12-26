@@ -6,9 +6,9 @@ LIB_DIR = lib
 SOL_DIR = solution
 BIN_DIR = bin
 
-PROGRAMS = linecount cat grep grepcount sumjoin concurrency test
+PROGRAMS = linecount cat grep grepcount sumjoin concurrency
 
-MS_OBJS = $(SOL_DIR)/minispark.o  #Put .o files 
+MS_OBJS = $(SOL_DIR)/minispark.o  $(SOL_DIR)/internal.o #Put .o files
 
 OBJS = $(MS_OBJS) $(LIB_DIR)/lib.o
 BINS = $(PROGRAMS:%=$(BIN_DIR)/%)

@@ -3,6 +3,8 @@ bin/
 *~
 *.log
 tests/tests-out/
+tests/test_files/
 *.swp
 *.swo
 *.swl
+.idea/
