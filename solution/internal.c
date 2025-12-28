@@ -2,52 +2,60 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-List *list_init() {
-    List *list = malloc(sizeof(List));
-    if(!list) {
-        perror("malloc");
-        exit(1);
-    }
-    list->head = NULL;
-    list->tail = NULL;
+void list_init(List* list) {
+    // dummy node first
+    ListNode* dummy = malloc(sizeof(ListNode));
+    CHECK_MALL(dummy, "list_init malloc");
+    dummy->next = NULL;
+    list->head = dummy;
+    list->tail = dummy;
     list->size = 0;
-    return list;
 }
 
 void list_add_elem(List *list, void *data) {
     ListNode *node = malloc(sizeof(ListNode));
-    if(!node) {
-        perror("malloc");
-        exit(1);
-    }
+    CHECK_MALL(node, "listadd malloc");
     node->next = NULL;
     node->data = data;
     ++list->size;
-    if(!list->head) {
-        list->head = node;
-        list->tail = node;
-        return;
-    }
     list->tail->next = node;
     list->tail = node;
 }
 
+void* list_pop(List* list) {
+    ListNode* popnode = list->head->next;
+    void* nodedata= popnode->data;
+    list->head->next = popnode->next;
+    free(popnode);
+    --list->size;
+    return nodedata;
+}
+
 void list_free(List *list) {
+    if(!list) {
+        return;
+    }
     ListNode *curr = list->head;
+    ListNode* next = curr->next;
+    // dummy node has no data
+    free(curr);
+    curr = next;
     while(curr) {
-        ListNode *next = curr->next;
+        next = curr->next;
 
         //TODO: free ListNode->data
 
         free(curr);
         curr = next;
     }
-    free(list);
+    list->head = NULL;
+    list->tail = NULL;
+    list->size = 0;
 }
 
 ListIt list_it_create(const List* list) {
     ListIt it;
-    it.curr = list->head;
+    it.curr = list->head->next;
     return it;
 }
 
@@ -60,49 +68,39 @@ void *list_it_next(ListIt *it) {
     return data;
 }
 
-Queue* queue_init() {
-    Queue* q = malloc(sizeof(Queue));
-    ListNode* dummy = malloc(sizeof(ListNode));
-    if(!q || !dummy) {
-        perror("queue malloc");
-        exit(1);
-    }
-    dummy->next = NULL;
-    dummy->data = NULL;
-    q->head = dummy;
-    q->tail = dummy;
-    pthread_mutex_init(&q->head_lock, NULL);
-    pthread_mutex_init(&q->tail_lock, NULL);
-    return q;
+void queue_init(Queue* q) {
+    q->list = malloc(sizeof(List));
+    CHECK_MALL(q->list, "queue init malloc");
+    list_init(q->list);
+    pthread_mutex_init(&q->guard, NULL);
+    pthread_cond_init(&q->cond, NULL);
 }
 
 void queue_push(Queue* q, Task* task) {
-    ListNode* node = malloc(sizeof(ListNode));
-    if(!node) {
-        perror("enqueue malloc");
-        exit(1);
+    pthread_mutex_lock(&q->guard);
+    list_add_elem(q->list, task);
+    pthread_cond_signal(&q->cond);
+    pthread_mutex_unlock(&q->guard);
+}
+
+Task* queue_pop(Queue* q) {
+    Task* t = NULL;
+    pthread_mutex_lock(&q->guard);
+    while(q->list->size == 0) {
+        pthread_cond_wait(&q->cond, &q->guard);
     }
-    node->next = NULL;
-    node->data = (void*)task;
-    pthread_mutex_lock(&q->tail_lock);
-    q->tail->next = node;
-    q->tail = node;
-    pthread_mutex_unlock(&q->tail_lock);
+    if(q->list->size != 0) {
+        t = list_pop(q->list);
+    }
+    pthread_mutex_unlock(&q->guard);
+    return t;
 }
 
 void queue_free(Queue* q) {
-    pthread_mutex_lock(&q->head_lock);
-    ListNode* curr = q->head;
-    // first node is dummy
-    ListNode* next = curr->next;
-    free(curr);
-    curr = next;
-    while(curr) {
-        next = curr->next;
-        free(curr->data);
-        free(curr);
-        curr = next;
-    }
-    pthread_mutex_unlock(&q->head_lock);
-    free(q);
+    pthread_mutex_lock(&q->guard);
+    list_free(q->list);
+    free(q->list);
+    pthread_mutex_unlock(&q->guard);
+    pthread_mutex_destroy(&q->guard);
+    pthread_cond_destroy(&q->cond);
 }

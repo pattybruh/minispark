@@ -2,12 +2,10 @@
 #include <sched.h>
 #include "minispark.h"
 #include "internal.h"
-#include <stdlib.h>
 #include <stdarg.h>
-#include <stdio.h>
 
 
-Queue* g_queue = NULL;
+Threadpool g_threadpool;
 
 // Working with metrics...
 // Recording the current time in a `struct timespec`:
@@ -65,7 +63,7 @@ RDD *filter(RDD *dep, Filter fn, void *ctx) {
 
 RDD *partitionBy(RDD *dep, Partitioner fn, int numpartitions, void *ctx) {
     RDD *rdd = create_rdd(1, PARTITIONBY, fn, dep);
-    rdd->partitions = list_init(numpartitions);
+    //rdd->partitions = list_init(numpartitions);
     rdd->numpartitions = numpartitions;
     rdd->ctx = ctx;
     return rdd;
@@ -86,7 +84,10 @@ void *identity(void *arg) {
  * By convention, this is how we read from input files. */
 RDD *RDDFromFiles(char **filenames, int numfiles) {
     RDD *rdd = malloc(sizeof(RDD));
-    rdd->partitions = list_init(numfiles);
+    CHECK_MALL(rdd, "RDDFromFiles malloc");
+    rdd->numpartitions = numfiles;
+    rdd->partitions = malloc(numfiles * sizeof(List));
+    CHECK_MALL(rdd->partitions, "RDDFromFiles partition malloc");
 
     for(int i = 0; i < numfiles; i++) {
         FILE *fp = fopen(filenames[i], "r");
@@ -94,7 +95,8 @@ RDD *RDDFromFiles(char **filenames, int numfiles) {
             perror("fopen");
             exit(1);
         }
-        list_add_elem(rdd->partitions, fp);
+        list_init(&rdd->partitions[i]);
+        list_add_elem(&rdd->partitions[i], fp);
     }
 
     rdd->numdependencies = 0;
@@ -117,6 +119,10 @@ void execute(RDD *rdd) {
     }
 }
 
+void* run_task(void* arg) {
+    return NULL;
+}
+
 void MS_Run() {
     cpu_set_t set;
     CPU_ZERO(&set);
@@ -124,18 +130,23 @@ void MS_Run() {
         perror("sched_getaffinity");
         exit(1);
     }
-    //printf("number of cores available: %d\n", CPU_COUNT(&set));
 
+    queue_init(&g_threadpool.queue);
+    g_threadpool.size = CPU_COUNT(&set);
+    g_threadpool.workers = malloc(g_threadpool.size * sizeof(pthread_t));
+    CHECK_MALL(g_threadpool.workers, "tp init");
 
-    //build threadpool
-
-    g_queue = queue_init();
-
-    return;
+    for(int i=0; i<g_threadpool.size; i++) {
+        pthread_create(&g_threadpool.workers[i], NULL, run_task, NULL);
+    }
 }
 
 void MS_TearDown() {
-    return;
+    queue_free(&g_threadpool.queue);
+    for(int i=0; i<g_threadpool.size; i++) {
+        // TODO
+    }
+    g_threadpool.size = 0;
 }
 
 int count(RDD *rdd) {
